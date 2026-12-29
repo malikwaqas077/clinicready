@@ -300,3 +300,11 @@ def test_workspaces_are_separate_and_refusals_leave_no_trace(http, sample, blank
     assert http.get("/api/view", headers={"X-Workspace": "0" * 32}).status_code == 404
     assert http.get("/api/view", headers={"X-Workspace": "../etc"}).status_code == 400
     assert http.get("/api/health").json()["ok"] and http.get("/").status_code == 200
+
+
+def test_pseudonyms_never_look_like_identifiers():
+    head, rows = transfer.parse(service.sample_csv())
+    for n in range(2000):
+        key = n.to_bytes(32, "big")
+        _, checks = transfer.receive(*transfer.send(head, rows, key), key)
+        assert all(c["ok"] for c in checks)

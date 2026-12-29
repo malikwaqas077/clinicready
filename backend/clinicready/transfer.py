@@ -11,6 +11,7 @@ import secrets
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 MAX_ROWS = 5000
+LETTERS = str.maketrans("0123456789", "ghijklmnop")
 NAMES = re.compile(
     r"^(first|last|sur|fore|full|patient|given|family)?[ _-]?name$|^(dob|date[ _-]?of[ _-]?birth|birth[ _-]?date)$|"
     r"^(address|postcode|post[ _-]?code|phone|mobile|telephone|email|e-mail)$|^(nhs|chi|h&c|hcn)([ _-]?(no|num|number))?$",
@@ -74,9 +75,14 @@ def scan(head, rows) -> list[dict]:
     return out
 
 
+def pseudonym(key: bytes, study_id: str) -> str:
+    """Letters only. A run of digits could look like a phone or NHS number and block a clean file on arrival."""
+    return hmac.new(key, study_id.strip().encode(), hashlib.sha256).hexdigest()[:16].translate(LETTERS)
+
+
 def send(head, rows, key: bytes) -> tuple[bytes, dict]:
     col = head.index("study_id")
-    rows = [r[:col] + [hmac.new(key, r[col].strip().encode(), hashlib.sha256).hexdigest()[:16]] + r[col + 1 :] for r in rows]
+    rows = [r[:col] + [pseudonym(key, r[col])] + r[col + 1 :] for r in rows]
     buf = io.StringIO()
     csv.writer(buf, lineterminator="\n").writerows([head, *rows])
     plain = buf.getvalue().encode()
