@@ -1,0 +1,46 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --python 3.12 --group dev --group research
+      - run: uv run ruff check --config pyproject.toml . ../research
+      - run: uv run pytest --cov=clinicready --cov-report=term-missing --cov-fail-under=90
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: uv sync --frozen --python 3.12 --no-dev
+        working-directory: backend
+      - run: npm ci && npx playwright install --with-deps chromium && npx playwright test --trace off
+        working-directory: e2e
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t clinicready .
+      - run: |
+          docker run -d -p 8000:8000 clinicready
+          for i in $(seq 20); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done; exit 1
+  agents:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The PowerShell check prints a report the console understands
+        shell: pwsh
+        run: |
+          $r = & ./agents/endpoint-check.ps1 -AssetTag CI-WIN | ConvertFrom-Json
+          $r
+          if ($r.os -ne 'Windows' -or $r.os_version -notmatch '^\d+(\.\d+){0,3}$' -or $r.encrypted -isnot [bool]) { exit 1 }
+  shell:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./agents/endpoint-check.sh CI-MAC | python3 -c "import json,sys; r=json.load(sys.stdin); print(r); assert r['os']=='macOS'"
